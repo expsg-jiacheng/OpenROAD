@@ -77,6 +77,7 @@ struct ParasiticsCapacitance
 
 class AbstractSteinerRenderer;
 class OdbCallBack;
+class TrackUsage;
 
 class EstimateParasitics : public sta::dbStaState, public ParasiticsService
 {
@@ -103,6 +104,17 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                // Return values.
                double& res,
                double& cap) const;
+  // Resistance and capacitance per wire length added per unit of track usage
+  // on a routing layer in global-route estimates (ohms/meter, farads/meter).
+  void setLayerUsageRC(odb::dbTechLayer* layer,
+                       const sta::Scene* corner,
+                       double res,
+                       double cap);
+  void layerUsageRC(odb::dbTechLayer* layer,
+                    const sta::Scene* corner,
+                    // Return values.
+                    double& res,
+                    double& cap) const;
   // A null tech in the setters below writes the default values used by
   // chips whose technology has no specific values.
   void addClkLayer(odb::dbTech* tech, odb::dbTechLayer* layer);
@@ -274,6 +286,9 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                             sta::Scene* corner,
                             const sta::Net* net,
                             int& max_node_index);
+  // The track usage for usage-dependent layer RC, read from the database
+  // when first needed; null when no layer has usage-dependent RC.
+  const TrackUsage* trackUsage();
   void net2Pins(const sta::Net* net,
                 const sta::Pin*& pin1,
                 const sta::Pin*& pin2) const;
@@ -292,6 +307,10 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
   // Layer RC per wire length indexed by layer number, then corner->index()
   std::vector<std::vector<double>> layer_res_;  // ohms/meter
   std::vector<std::vector<double>> layer_cap_;  // Farads/meter
+  // Layer RC per wire length and unit of track usage, indexed the same way
+  std::vector<std::vector<double>> layer_usage_res_;  // ohms/meter
+  std::vector<std::vector<double>> layer_usage_cap_;  // Farads/meter
+  std::unique_ptr<TrackUsage> track_usage_;
   // Wire RC per technology; the nullptr entry holds the defaults used by
   // chips whose technology has no specific values
   std::unordered_map<odb::dbTech*, WireRC> wire_rc_;

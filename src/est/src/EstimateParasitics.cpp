@@ -92,6 +92,7 @@ EstimateParasitics::~EstimateParasitics()
 void EstimateParasitics::estimateAllGlobalRouteParasitics(const int threads)
 {
   clearParasitics();
+  track_usage_.reset();
   auto routes = global_router_->getPartialRoutes();
   // The est_rc debug report prints per net: keep it in net order.
   if (threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
@@ -133,6 +134,7 @@ void EstimateParasitics::estimateRoutesInParallel(
     calcs.emplace_back(sta_->arcDelayCalc()->copy());
   }
   odb::dbTech* tech = block_->getTech();
+  const TrackUsage* track_usage = trackUsage();
 #pragma omp parallel for num_threads(threads) schedule(dynamic, 64)
   for (int i = 0; i < static_cast<int>(work.size()); ++i) {
     auto [db_net, route] = work[i];
@@ -142,7 +144,8 @@ void EstimateParasitics::estimateRoutesInParallel(
                                tech,
                                block_,
                                global_router_,
-                               calcs[omp_get_thread_num()].get());
+                               calcs[omp_get_thread_num()].get(),
+                               track_usage);
     // A partial route before layer assignment is 2D; a full route is
     // always estimated as a 3D one, as the serial loops do.
     if (!partial || route->at(0).is3DRoute()) {
@@ -221,6 +224,66 @@ void EstimateParasitics::layerRC(odb::dbTechLayer* layer,
     res = 0.0;
     cap = 0.0;
   }
+}
+
+void EstimateParasitics::setLayerUsageRC(odb::dbTechLayer* layer,
+                                         const sta::Scene* corner,
+                                         const double res,
+                                         const double cap)
+{
+  const int layer_num = layer->getNumber();
+  const size_t corner_count = sta_->scenes().size();
+  const size_t req_size
+      = std::max(static_cast<size_t>(layer_num + 1),
+                 static_cast<size_t>(layer->getTech()->getLayerCount() + 1));
+  if (layer_usage_res_.size() < req_size) {
+    layer_usage_res_.resize(req_size);
+    layer_usage_cap_.resize(req_size);
+  }
+  layer_usage_res_[layer_num].resize(corner_count, 0.0);
+  layer_usage_cap_[layer_num].resize(corner_count, 0.0);
+  layer_usage_res_[layer_num][corner->index()] = res;
+  layer_usage_cap_[layer_num][corner->index()] = cap;
+}
+
+void EstimateParasitics::layerUsageRC(odb::dbTechLayer* layer,
+                                      const sta::Scene* corner,
+                                      // Return values.
+                                      double& res,
+                                      double& cap) const
+{
+  const size_t layer_num = layer->getNumber();
+  const size_t corner_idx = corner->index();
+  res = 0.0;
+  cap = 0.0;
+  if (layer_num < layer_usage_res_.size()) {
+    const auto& res_v = layer_usage_res_[layer_num];
+    const auto& cap_v = layer_usage_cap_[layer_num];
+    if (corner_idx < res_v.size()) {
+      res = res_v[corner_idx];
+      cap = cap_v[corner_idx];
+    }
+  }
+}
+
+const TrackUsage* EstimateParasitics::trackUsage()
+{
+  if (track_usage_ == nullptr) {
+    auto any_set = [](const std::vector<std::vector<double>>& values) {
+      return std::ranges::any_of(values, [](const std::vector<double>& v) {
+        return std::ranges::any_of(v, [](double x) { return x != 0.0; });
+      });
+    };
+    if (!any_set(layer_usage_res_) && !any_set(layer_usage_cap_)) {
+      return nullptr;
+    }
+    track_usage_ = std::make_unique<TrackUsage>(block_);
+    if (track_usage_->empty()) {
+      logger_->warn(
+          EST, 33, "Track usage missing; usage-dependent layer RC ignored.");
+    }
+  }
+  return track_usage_.get();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -498,6 +561,7 @@ void EstimateParasitics::initChip(odb::dbChip* chip)
       db_cbk_->removeOwner();
     }
     block_ = block;
+    track_usage_.reset();
   }
   initBlock();
 }
@@ -689,11 +753,18 @@ void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 
   auto& routes = global_router_->getRoutes();
   const int threads = sta_->threadCount();
+  track_usage_.reset();
   // A SPEF file and the est_rc debug report are written per net: keep
   // them in net order.
   if (spef_writer || threads <= 1 || logger_->debugCheck(EST, "est_rc", 1)) {
-    MakeWireParasitics builder(
-        logger_, this, sta_, block_->getTech(), block_, global_router_);
+    MakeWireParasitics builder(logger_,
+                               this,
+                               sta_,
+                               block_->getTech(),
+                               block_,
+                               global_router_,
+                               nullptr,
+                               trackUsage());
     for (auto& [db_net, route] : routes) {
       if (!route.empty()) {
         builder.estimateParasitics(db_net, route, spef_writer);
@@ -714,8 +785,14 @@ void EstimateParasitics::estimateGlobalRouteRC(sta::SpefWriter* spef_writer)
 
 void EstimateParasitics::estimateGlobalRouteRC(odb::dbNet* db_net)
 {
-  MakeWireParasitics builder(
-      logger_, this, sta_, block_->getTech(), block_, global_router_);
+  MakeWireParasitics builder(logger_,
+                             this,
+                             sta_,
+                             block_->getTech(),
+                             block_,
+                             global_router_,
+                             nullptr,
+                             trackUsage());
   auto& routes = global_router_->getRoutes();
   auto iter = routes.find(db_net);
   if (iter == routes.end()) {
@@ -734,8 +811,14 @@ void EstimateParasitics::estimateGlobalRouteParasitics(odb::dbNet* net,
     return;
   }
   initBlock();
-  MakeWireParasitics builder(
-      logger_, this, sta_, block_->getTech(), block_, global_router_);
+  MakeWireParasitics builder(logger_,
+                             this,
+                             sta_,
+                             block_->getTech(),
+                             block_,
+                             global_router_,
+                             nullptr,
+                             trackUsage());
 
   // Check if we are estimating parasitics after layer assignment
   if (route.at(0).is3DRoute()) {

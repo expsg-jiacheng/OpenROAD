@@ -7,6 +7,7 @@ package(features = ["layering_check"])
 
 # From CMakeLists.txt or_integration_tests(TESTS
 TESTS = [
+    "layer_usage_rc",
     "make_parasitics1",
     "make_parasitics2",
     "make_parasitics3",

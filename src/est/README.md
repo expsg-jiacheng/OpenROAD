@@ -97,6 +97,8 @@ set_layer_rc
     [-via via_layer]
     [-resistance res]
     [-capacitance cap]
+    [-usage_resistance res]
+    [-usage_capacitance cap]
     [-corner corner]
 ```
 
@@ -108,13 +110,45 @@ set_layer_rc
 | `-via` | Select via layer name. Note that via resistance is per cut/via, not area-based. |
 | `-resistance` | Resistance per unit length, same convention as `set_wire_rc`. |
 | `-capacitance` | Capacitance per unit length, same convention as `set_wire_rc`. |
+| `-usage_resistance` | Resistance per unit length added per unit of track usage in global-route estimates, same units as `-resistance`. The default is 0. |
+| `-usage_capacitance` | Capacitance per unit length added per unit of track usage in global-route estimates, same units as `-capacitance`. The default is 0. |
 | `-corner` | Process corner to use. |
+
+#### Usage-dependent layer RC
+
+Detailed routing adds vias and coupling that the global route does not plan,
+and both grow with how full the routing tracks are around a net. With
+`-usage_resistance` and `-usage_capacitance` set on a layer,
+`estimate_parasitics -global_routing` gives a wire of length `l` on that layer
+
+```
+R = (resistance + usage_resistance * u) * l
+C = (capacitance + usage_capacitance * u) * l
+```
+
+where `u` is the track usage along the wire: the mean, weighted by length, of
+usage / capacity over the global-routing cells the wire crosses on its layer.
+The wire from a pin to its global-routing cell takes the usage of that cell.
+Usage and capacity are the values `global_route` stores in the database's
+global-routing cell grid: the capacity counts every track of the layer in the
+cell, and the usage counts the tracks taken by routes and the tracks removed by
+blockages and layer adjustments. A cell with no routes therefore has a usage
+near its layer adjustment, and a full cell a usage of 1 or more.
+
+The grid is read when a whole-design global-route estimate starts; nets
+estimated one at a time afterwards, as during repair, use the same grid.
+Values fitted with one set of layer adjustments hold only for that set. With
+both values left at 0, the default, the estimate does not read the grid.
+`-corner` applies the values to one corner; without it they apply to every
+corner. A `set_layer_rc` call with either usage value sets both, a missing one
+to 0, and leaves the layer's `-resistance` and `-capacitance` unchanged.
 
 ### Report Layer RC
 
 The `report_layer_rc` command reports the layer resistance and capacitance values used
 for parasitics estimation. These values were previously set with the `set_layer_rc`
-command or they originate from the LEF.
+command or they originate from the LEF. When a layer has usage-dependent values,
+they are reported too, for `-corner` or else the command corner.
 
 ```tcl
 report_layer_rc

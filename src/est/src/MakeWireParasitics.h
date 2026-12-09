@@ -40,6 +40,34 @@ class SpefWriter;
 namespace est {
 class EstimateParasitics;
 
+// Track usage of the routing layers, read once from the global router's
+// congestion grid (odb::dbGCellGrid). The usage of a gcell on a layer is its
+// usage divided by its capacity, both as the router stores them: the capacity
+// counts every track, and the usage counts the tracks taken by wires and the
+// tracks removed by blockages and layer adjustments.
+class TrackUsage
+{
+ public:
+  explicit TrackUsage(odb::dbBlock* block);
+  bool empty() const { return usage_.empty(); }
+  // Usage along a horizontal or vertical wire: the mean over the gcells it
+  // crosses, weighted by its length in each; the usage of the gcell of
+  // (x1, y1) for a wire of zero length. Gcells without capacity are left
+  // out. Zero where the layer has no usage.
+  float wireUsage(int routing_level, int x1, int y1, int x2, int y2) const;
+
+ private:
+  static int cellIndex(const std::vector<int>& grid, int coord);
+  float cellUsage(int routing_level, int x_idx, int y_idx) const;
+
+  // Gcell lower edges, ascending
+  std::vector<int> x_grid_;
+  std::vector<int> y_grid_;
+  // Usage indexed by routing level, then x_idx * y_grid_.size() + y_idx;
+  // negative for a gcell without capacity, empty for a layer without usage.
+  std::vector<std::vector<float>> usage_;
+};
+
 class MakeWireParasitics
 {
  public:
@@ -49,7 +77,8 @@ class MakeWireParasitics
                      odb::dbTech* tech,
                      odb::dbBlock* block,
                      grt::GlobalRouter* grouter,
-                     sta::ArcDelayCalc* arc_delay_calc = nullptr);
+                     sta::ArcDelayCalc* arc_delay_calc = nullptr,
+                     const TrackUsage* track_usage = nullptr);
   void estimateParasitics(odb::dbNet* net,
                           grt::GRoute& route,
                           sta::SpefWriter* spef_writer);
@@ -110,10 +139,16 @@ class MakeWireParasitics
                // Return values.
                float& res,
                float& cap) const;
+  // (x1, y1) and (x2, y2) place the wire for usage-dependent RC: a straight
+  // wire between them, or within the gcell of the point when they coincide.
   void layerRC(int wire_length_dbu,
                int layer,
                sta::Scene* corner,
                odb::dbNet* net,
+               int x1,
+               int y1,
+               int x2,
+               int y2,
                // Return values.
                float& res,
                float& cap) const;
@@ -131,6 +166,7 @@ class MakeWireParasitics
   sta::dbSta* sta_;
   sta::dbNetwork* network_;
   sta::ArcDelayCalc* arc_delay_calc_;  // the timer's, or a thread's copy
+  const TrackUsage* track_usage_;      // null without usage-dependent RC
   const sta::MinMax* min_max_;
   size_t resistor_id_;
 };

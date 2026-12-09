@@ -34,10 +34,13 @@ sta::define_cmd_args "set_layer_rc" { [-layer layer]\
                                         [-via via_layer]\
                                         [-capacitance cap]\
                                         [-resistance res]\
+                                        [-usage_capacitance cap]\
+                                        [-usage_resistance res]\
                                         [-corner corner]}
 proc set_layer_rc { args } {
   sta::parse_key_args "set_layer_rc" args \
-    keys {-layer -via -capacitance -resistance -corner} \
+    keys {-layer -via -capacitance -resistance -usage_capacitance \
+          -usage_resistance -corner} \
     flags {}
 
   if { [info exists keys(-layer)] && [info exists keys(-via)] } {
@@ -57,8 +60,16 @@ proc set_layer_rc { args } {
       utl::error "EST" 203 "$layer_name is not a routing layer."
     }
 
-    if { ![info exists keys(-capacitance)] && ![info exists keys(-resistance)] } {
-      utl::error "EST" 204 "missing -capacitance or -resistance argument."
+    set have_rc [expr {
+      [info exists keys(-capacitance)]
+      || [info exists keys(-resistance)]
+    }]
+    set have_usage_rc [expr {
+      [info exists keys(-usage_capacitance)]
+      || [info exists keys(-usage_resistance)]
+    }]
+    if { !$have_rc && !$have_usage_rc } {
+      utl::error "EST" 204 "missing a capacitance or resistance argument."
     }
 
     set cap 0.0
@@ -77,14 +88,37 @@ proc set_layer_rc { args } {
       set res [expr [sta::resistance_ui_sta $res] / [sta::distance_ui_sta 1.0]]
     }
 
+    set usage_cap 0.0
+    if { [info exists keys(-usage_capacitance)] } {
+      set usage_cap $keys(-usage_capacitance)
+      sta::check_positive_float "-usage_capacitance" $usage_cap
+      # F/m
+      set usage_cap [expr [sta::capacitance_ui_sta $usage_cap] / [sta::distance_ui_sta 1.0]]
+    }
+
+    set usage_res 0.0
+    if { [info exists keys(-usage_resistance)] } {
+      set usage_res $keys(-usage_resistance)
+      sta::check_positive_float "-usage_resistance" $usage_res
+      # ohm/m
+      set usage_res [expr [sta::resistance_ui_sta $usage_res] / [sta::distance_ui_sta 1.0]]
+    }
+
     if { $corners == "NULL" } {
       set corners [sta::scenes]
       # Only update the db layers if -corner not specified.
-      est::set_dblayer_wire_rc $layer $res $cap
+      if { $have_rc } {
+        est::set_dblayer_wire_rc $layer $res $cap
+      }
     }
 
     foreach corner $corners {
-      est::set_layer_rc_cmd $layer $corner $res $cap
+      if { $have_rc } {
+        est::set_layer_rc_cmd $layer $corner $res $cap
+      }
+      if { $have_usage_rc } {
+        est::set_layer_usage_rc_cmd $layer $corner $usage_res $usage_cap
+      }
     }
   } elseif { [info exists keys(-via)] } {
     set layer_name $keys(-via)
@@ -95,6 +129,10 @@ proc set_layer_rc { args } {
 
     if { [info exists keys(-capacitance)] } {
       utl::warn "EST" 206 "-capacitance not supported for vias."
+    }
+
+    if { [info exists keys(-usage_capacitance)] || [info exists keys(-usage_resistance)] } {
+      utl::warn "EST" 211 "-usage_capacitance and -usage_resistance not supported for vias."
     }
 
     if { [info exists keys(-resistance)] } {
@@ -136,9 +174,35 @@ proc report_layer_rc { args } {
   set res_convert [expr [sta::resistance_sta_ui 1.0] / [sta::distance_sta_ui 1.0]]
   set cap_convert [expr [sta::capacitance_sta_ui 1.0] / [sta::distance_sta_ui 1.0]]
 
-  puts "   Layer   | Unit Resistance | Unit Capacitance "
-  puts [format "           | %15s | %16s" [format "(%s)" $res_unit] [format "(%s)" $cap_unit]]
-  puts "------------------------------------------------"
+  # The usage-dependent values are per corner; without -corner they are
+  # the command corner's.
+  if { $corner == "NULL" } {
+    set usage_corner [sta::cmd_scene]
+  } else {
+    set usage_corner $corner
+  }
+  set have_usage_rc 0
+  for { set i 1 } { $i <= $no_routing_layers } { incr i } {
+    set layer [$tech findRoutingLayer $i]
+    if {
+      [est::layer_usage_resistance $layer $usage_corner] != 0.0
+      || [est::layer_usage_capacitance $layer $usage_corner] != 0.0
+    } {
+      set have_usage_rc 1
+    }
+  }
+
+  set header "   Layer   | Unit Resistance | Unit Capacitance "
+  set units [format "           | %15s | %16s" [format "(%s)" $res_unit] [format "(%s)" $cap_unit]]
+  set rule "------------------------------------------------"
+  if { $have_usage_rc } {
+    append header "| Usage Resistance | Usage Capacitance "
+    append units [format " | %16s | %17s" [format "(%s)" $res_unit] [format "(%s)" $cap_unit]]
+    append rule "---------------------------------------"
+  }
+  puts $header
+  puts $units
+  puts $rule
   for { set i 1 } { $i <= $no_routing_layers } { incr i } {
     set layer [$tech findRoutingLayer $i]
     if { $corner == "NULL" } {
@@ -149,9 +213,17 @@ proc report_layer_rc { args } {
     }
     set res_ui [expr $layer_wire_res * $res_convert]
     set cap_ui [expr $layer_wire_cap * $cap_convert]
-    puts [format "%10s | %15.2e | %16.2e" [$layer getName] $res_ui $cap_ui]
+    set line [format "%10s | %15.2e | %16.2e" [$layer getName] $res_ui $cap_ui]
+    if { $have_usage_rc } {
+      set usage_res_ui \
+        [expr [est::layer_usage_resistance $layer $usage_corner] * $res_convert]
+      set usage_cap_ui \
+        [expr [est::layer_usage_capacitance $layer $usage_corner] * $cap_convert]
+      append line [format " | %16.2e | %17.2e" $usage_res_ui $usage_cap_ui]
+    }
+    puts $line
   }
-  puts "------------------------------------------------"
+  puts $rule
 
   set res_unit "[sta::unit_scale_abbrev_suffix "resistance"]"
   set res_convert [sta::resistance_sta_ui 1.0]

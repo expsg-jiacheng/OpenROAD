@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "db_sta/SpefWriter.hh"
@@ -17,6 +19,7 @@
 #include "grt/GlobalRouter.h"
 #include "grt/PinGridLocation.h"
 #include "odb/db.h"
+#include "odb/dbMatrix.h"
 #include "odb/geom.h"
 #include "sta/ArcDelayCalc.hh"
 #include "sta/MinMax.hh"
@@ -39,6 +42,106 @@ using utl::EST;
 using std::abs;
 using std::min;
 
+TrackUsage::TrackUsage(odb::dbBlock* block)
+{
+  odb::dbGCellGrid* grid = block->getGCellGrid();
+  if (grid == nullptr) {
+    return;
+  }
+  std::vector<int> x_grid;
+  std::vector<int> y_grid;
+  grid->getGridX(x_grid);
+  grid->getGridY(y_grid);
+  const int num_x = x_grid.size();
+  const int num_y = y_grid.size();
+  if (num_x == 0 || num_y == 0) {
+    return;
+  }
+
+  odb::dbTech* tech = block->getTech();
+  const int num_levels = tech->getRoutingLayerCount();
+  std::vector<std::vector<float>> usage(num_levels + 1);
+  bool have_usage = false;
+  for (int level = 1; level <= num_levels; level++) {
+    const odb::dbMatrix<odb::dbGCellGrid::GCellData> cells
+        = grid->getLayerCongestionMap(tech->findRoutingLayer(level));
+    if (cells.numRows() != num_x || cells.numCols() != num_y) {
+      continue;
+    }
+    std::vector<float>& layer_usage = usage[level];
+    layer_usage.resize(static_cast<size_t>(num_x) * num_y);
+    for (int x = 0; x < num_x; x++) {
+      for (int y = 0; y < num_y; y++) {
+        const odb::dbGCellGrid::GCellData& cell = cells(x, y);
+        layer_usage[(static_cast<size_t>(x) * num_y) + y]
+            = cell.capacity > 0 ? cell.usage / cell.capacity : -1.0f;
+      }
+    }
+    have_usage = true;
+  }
+  if (have_usage) {
+    x_grid_ = std::move(x_grid);
+    y_grid_ = std::move(y_grid);
+    usage_ = std::move(usage);
+  }
+}
+
+int TrackUsage::cellIndex(const std::vector<int>& grid, const int coord)
+{
+  const auto upper = std::ranges::upper_bound(grid, coord);
+  return upper == grid.begin() ? 0 : std::distance(grid.begin(), upper) - 1;
+}
+
+float TrackUsage::cellUsage(const int routing_level,
+                            const int x_idx,
+                            const int y_idx) const
+{
+  return usage_[routing_level]
+               [(static_cast<size_t>(x_idx) * y_grid_.size()) + y_idx];
+}
+
+float TrackUsage::wireUsage(const int routing_level,
+                            const int x1,
+                            const int y1,
+                            const int x2,
+                            const int y2) const
+{
+  if (routing_level < 0 || routing_level >= static_cast<int>(usage_.size())
+      || usage_[routing_level].empty()) {
+    return 0.0;
+  }
+  const bool horizontal = y1 == y2 && x1 != x2;
+  const bool vertical = x1 == x2 && y1 != y2;
+  if (!horizontal && !vertical) {
+    const float usage = cellUsage(
+        routing_level, cellIndex(x_grid_, x1), cellIndex(y_grid_, y1));
+    return std::max(usage, 0.0f);
+  }
+
+  // Walk the gcells along the wire; the cross index stays fixed.
+  const std::vector<int>& grid = horizontal ? x_grid_ : y_grid_;
+  const int lo = horizontal ? std::min(x1, x2) : std::min(y1, y2);
+  const int hi = horizontal ? std::max(x1, x2) : std::max(y1, y2);
+  const int cross_idx
+      = horizontal ? cellIndex(y_grid_, y1) : cellIndex(x_grid_, x1);
+  double usage_sum = 0.0;
+  double length_sum = 0.0;
+  const int num_cells = grid.size();
+  for (int i = cellIndex(grid, lo); i < num_cells && grid[i] < hi; i++) {
+    const int cell_lo = std::max(lo, grid[i]);
+    const int cell_hi = i + 1 < num_cells ? std::min(hi, grid[i + 1]) : hi;
+    const float usage = horizontal ? cellUsage(routing_level, i, cross_idx)
+                                   : cellUsage(routing_level, cross_idx, i);
+    if (cell_hi > cell_lo && usage >= 0.0f) {
+      usage_sum += static_cast<double>(usage) * (cell_hi - cell_lo);
+      length_sum += cell_hi - cell_lo;
+    }
+  }
+  return length_sum > 0.0 ? usage_sum / length_sum : 0.0;
+}
+
+////////////////////////////////////////////////////////////////
+
 MakeWireParasitics::MakeWireParasitics(
     utl::Logger* logger,
     est::EstimateParasitics* estimate_parasitics,
@@ -46,7 +149,8 @@ MakeWireParasitics::MakeWireParasitics(
     odb::dbTech* tech,
     odb::dbBlock* block,
     grt::GlobalRouter* grouter,
-    sta::ArcDelayCalc* arc_delay_calc)
+    sta::ArcDelayCalc* arc_delay_calc,
+    const TrackUsage* track_usage)
     : global_router_(grouter),
       estimate_parasitics_(estimate_parasitics),
       tech_(tech),
@@ -55,6 +159,7 @@ MakeWireParasitics::MakeWireParasitics(
       sta_(sta),
       network_(sta_->getDbNetwork()),
       arc_delay_calc_(arc_delay_calc ? arc_delay_calc : sta_->arcDelayCalc()),
+      track_usage_(track_usage),
       min_max_(sta::MinMax::max()),
       resistor_id_(1)
 {
@@ -226,7 +331,16 @@ void MakeWireParasitics::makeRouteParasitics(sta::Parasitics* parasitics,
                  segment.final_layer,
                  units->resistanceUnit()->asString(res));
     } else if (segment.init_layer == segment.final_layer) {
-      layerRC(wire_length_dbu, segment.init_layer, corner, net, res, cap);
+      layerRC(wire_length_dbu,
+              segment.init_layer,
+              corner,
+              net,
+              segment.init_x,
+              segment.init_y,
+              segment.final_x,
+              segment.final_y,
+              res,
+              cap);
       debugPrint(logger_,
                  EST,
                  "est_rc",
@@ -306,7 +420,16 @@ void MakeWireParasitics::makeParasiticsToPin(sta::Parasitics* parasitics,
     int wire_length_dbu
         = abs(pt.getX() - grid_pt.getX()) + abs(pt.getY() - grid_pt.getY());
     float res, cap;
-    layerRC(wire_length_dbu, layer, corner, net, res, cap);
+    layerRC(wire_length_dbu,
+            layer,
+            corner,
+            net,
+            grid_pt.getX(),
+            grid_pt.getY(),
+            grid_pt.getX(),
+            grid_pt.getY(),
+            res,
+            cap);
     sta::Units* units = sta_->units();
     debugPrint(
         logger_,
@@ -416,7 +539,16 @@ void MakeWireParasitics::makePartialParasiticsToPin(
     int wire_length_dbu
         = abs(pt.getX() - grid_pt.getX()) + abs(pt.getY() - grid_pt.getY());
     float res, cap;
-    layerRC(wire_length_dbu, layer, corner, net, res, cap);
+    layerRC(wire_length_dbu,
+            layer,
+            corner,
+            net,
+            grid_pt.getX(),
+            grid_pt.getY(),
+            grid_pt.getX(),
+            grid_pt.getY(),
+            res,
+            cap);
     sta::Units* units = sta_->units();
     debugPrint(
         logger_,
@@ -494,6 +626,10 @@ void MakeWireParasitics::layerRC(int wire_length_dbu,
                                  int layer_id,
                                  sta::Scene* corner,
                                  odb::dbNet* net,
+                                 const int x1,
+                                 const int y1,
+                                 const int x2,
+                                 const int y2,
                                  // Return values.
                                  float& res,
                                  float& cap) const
@@ -514,6 +650,18 @@ void MakeWireParasitics::layerRC(int wire_length_dbu,
     const float cap_pf_per_micron = (layer_width * layer->getCapacitance())
                                     + (2 * layer->getEdgeCapacitance());
     cap_per_meter = 1E+6 * 1E-12 * cap_pf_per_micron;  // F/meter
+  }
+
+  if (track_usage_ != nullptr) {
+    double res_per_usage = 0.0;  // ohm/meter
+    double cap_per_usage = 0.0;  // F/meter
+    estimate_parasitics_->layerUsageRC(
+        layer, corner, res_per_usage, cap_per_usage);
+    if (res_per_usage != 0.0 || cap_per_usage != 0.0) {
+      const float usage = track_usage_->wireUsage(layer_id, x1, y1, x2, y2);
+      r_per_meter += res_per_usage * usage;
+      cap_per_meter += cap_per_usage * usage;
+    }
   }
 
   // Reduce resistance if the net has NDR with increased width

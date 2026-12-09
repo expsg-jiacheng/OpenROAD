@@ -3,6 +3,7 @@ include(openroad)
 or_integration_tests(
   "est"
   TESTS
+    layer_usage_rc
     make_parasitics1
     make_parasitics2
     make_parasitics3

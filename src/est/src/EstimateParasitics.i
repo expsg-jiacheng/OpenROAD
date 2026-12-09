@@ -130,6 +130,16 @@ set_layer_rc_cmd(odb::dbTechLayer *layer,
 }
 
 void
+set_layer_usage_rc_cmd(odb::dbTechLayer *layer,
+                       const Scene *corner,
+                       float res,
+                       float cap)
+{
+  est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
+  estimate_parasitics->setLayerUsageRC(layer, corner, res, cap);
+}
+
+void
 add_clk_layer_cmd(odb::dbTech *tech,
                   odb::dbTechLayer *layer)
 {
@@ -162,6 +172,26 @@ layer_capacitance(odb::dbTechLayer *layer,
   est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
   double res, cap;
   estimate_parasitics->layerRC(layer, corner, res, cap);
+  return cap;
+}
+
+double
+layer_usage_resistance(odb::dbTechLayer *layer,
+                       const Scene *corner)
+{
+  est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
+  double res, cap;
+  estimate_parasitics->layerUsageRC(layer, corner, res, cap);
+  return res;
+}
+
+double
+layer_usage_capacitance(odb::dbTechLayer *layer,
+                        const Scene *corner)
+{
+  est::EstimateParasitics *estimate_parasitics = getEstimateParasitics();
+  double res, cap;
+  estimate_parasitics->layerUsageRC(layer, corner, res, cap);
   return cap;
 }
 
