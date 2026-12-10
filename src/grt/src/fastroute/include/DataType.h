@@ -144,6 +144,7 @@ struct Edge  // An Edge is the routing track holder between two adjacent
   bool used_grid_dirty : 1;  // queued until the next run's reconciliation
   bool est_usage_dirty : 1;  // queued until InitEstUsage
   bool history_dirty : 1;    // queued until InitLastUsage(1)
+  bool overflow_queued : 1;  // queued until usage no longer exceeds cap
   double est_usage;          // the estimated usage of the edge
 
   uint16_t usage_red() const { return usage + red; }
