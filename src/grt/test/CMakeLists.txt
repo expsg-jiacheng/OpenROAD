@@ -36,6 +36,7 @@ or_integration_tests(
     global_route_rerun_cugr
     increase_capacity1
     incremental_deleted_net
+    incremental_overflow
     incremental_repair_cugr
     incremental_update_net
     infinite_cap
