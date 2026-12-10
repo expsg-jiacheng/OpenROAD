@@ -4387,6 +4387,45 @@ double Resizer::maxLoadManhattenDistance(const sta::Net* net)
   return dbuToMeters(max_dist);
 }
 
+void Resizer::bufferedNetRC(const sta::Pin* drvr_pin,
+                            const sta::Scene* corner,
+                            // Return values.
+                            double& res,
+                            double& cap)
+{
+  initBlock();
+  res = 0.0;
+  cap = 0.0;
+  const BufferedNetPtr bnet = makeBufferedNet(drvr_pin, corner);
+  if (!bnet) {
+    return;
+  }
+  visitTree(
+      [&](auto& recurse, int level, const BufferedNetPtr& node) -> int {
+        switch (node->type()) {
+          case BufferedNetType::wire: {
+            double wire_res, wire_cap;
+            node->wireRC(
+                corner, this, estimate_parasitics_, wire_res, wire_cap);
+            const double length = dbuToMeters(node->length());
+            res += wire_res * length;
+            cap += wire_cap * length;
+            return recurse(node->ref());
+          }
+          case BufferedNetType::via:
+            res += node->viaResistance(corner, this, estimate_parasitics_);
+            return recurse(node->ref());
+          case BufferedNetType::junction:
+            return recurse(node->ref()) + recurse(node->ref2());
+          case BufferedNetType::load:
+          case BufferedNetType::buffer:
+            return 0;
+        }
+        return 0;
+      },
+      bnet);
+}
+
 int Resizer::maxLoadManhattenDistance(sta::Vertex* drvr)
 {
   int max_dist = 0;

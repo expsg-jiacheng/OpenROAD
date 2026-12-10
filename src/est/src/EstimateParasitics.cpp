@@ -226,6 +226,29 @@ void EstimateParasitics::layerRC(odb::dbTechLayer* layer,
   }
 }
 
+void EstimateParasitics::layerRC(odb::dbTechLayer* layer,
+                                 const sta::Scene* corner,
+                                 const odb::Point& from,
+                                 const odb::Point& to,
+                                 // Return values.
+                                 double& res,
+                                 double& cap) const
+{
+  layerRC(layer, corner, res, cap);
+  if (track_usage_ == nullptr) {
+    return;
+  }
+  double res_per_usage = 0.0;
+  double cap_per_usage = 0.0;
+  layerUsageRC(layer, corner, res_per_usage, cap_per_usage);
+  if (res_per_usage != 0.0 || cap_per_usage != 0.0) {
+    const float usage = track_usage_->wireUsage(
+        layer->getRoutingLevel(), from.x(), from.y(), to.x(), to.y());
+    res += res_per_usage * usage;
+    cap += cap_per_usage * usage;
+  }
+}
+
 void EstimateParasitics::setLayerUsageRC(odb::dbTechLayer* layer,
                                          const sta::Scene* corner,
                                          const double res,

@@ -1,0 +1,49 @@
+[INFO ODB-0227] LEF file: Nangate45/Nangate45.lef, created 22 layers, 27 vias, 135 library cells
+[INFO ODB-0128] Design: hi_fanout
+[INFO ODB-0130]     Created 1 pins.
+[INFO ODB-0131]     Created 17 components and 102 component-terminals.
+[INFO ODB-0132]     Created 2 special nets and 34 connections.
+[INFO ODB-0133]     Created 2 nets and 34 connections.
+[INFO IFP-0001] Added 107 rows of 789 site FreePDK45_38x28_10R_NP_162NW_34O.
+[INFO IFP-0100] Die BBox:  (  0.000  0.000 ) ( 150.000 150.000 ) um
+[INFO IFP-0101] Core BBox: (  0.000  0.000 ) ( 149.910 149.800 ) um
+[INFO IFP-0102] Core area:                        22456.518 um^2
+[INFO IFP-0103] Total instances area:                76.874 um^2
+[INFO IFP-0104] Effective utilization:                0.003
+[INFO IFP-0105] Number of instances:                     17
+[INFO DPL-0006] Core area: 22456.52 um^2
+[INFO DPL-0007] Movable instances area: 76.87 um^2
+[INFO DPL-0008] Fixed instances area within core: 0.00 um^2
+[INFO DPL-0009] Utilization: 0.3%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (1 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 17 cells
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                   0
+total displacement         13.5 u
+average displacement        0.8 u
+max displacement            1.9 u
+original HPWL             360.6 u
+legalized HPWL            359.9 u
+delta HPWL                    0 %
+
+drvr/Q resizer/estimate resistance 0.94 capacitance 0.96
+Found 17 slew violations
+Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
+---------------------------------------------------------------------
+        0 |     +0.0% |       0 |       0 |             0 |        35
+    final |     +3.1% |       1 |       1 |             1 |         0
+---------------------------------------------------------------------
+[INFO RSZ-0034] Found 1 slew violations.
+[INFO RSZ-0039] Resized 1 instances.
+[INFO RSZ-0038] Inserted 1 buffers in 1 nets.
+Found 0 slew violations
+Summary 4 / 4 (100% pass)
+pass

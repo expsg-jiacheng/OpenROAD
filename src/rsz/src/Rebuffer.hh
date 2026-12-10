@@ -143,6 +143,11 @@ class Rebuffer : public sta::dbStaState
 
   sta::Delay characterizationDelay(BufferSize& size, float load_cap);
   void findLongWireAsymptotics(int layer, Rebuffer::BufferSize& size);
+  // Empty without wire resistance or capacitance.
+  std::optional<BufferSize::Asymptotics> longWireAsymptotics(
+      Rebuffer::BufferSize& size,
+      double wire_res,
+      double wire_cap);
 
   bool bufferSizeCanDriveLoad(const BufferSize& size,
                               const BufferedNetPtr& bnet,

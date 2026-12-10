@@ -564,6 +564,26 @@ max_load_manhatten_distance(Net *net)
   return resizer->maxLoadManhattenDistance(net);
 }
 
+// Resistance (ohms) and capacitance (farads) of the wires and vias in the
+// resizer's model of the net of drvr_pin, for the command corner.
+double
+buffered_net_res(const Pin *drvr_pin)
+{
+  ensureLinked();
+  double res, cap;
+  getResizer()->bufferedNetRC(drvr_pin, sta::Sta::sta()->cmdScene(), res, cap);
+  return res;
+}
+
+double
+buffered_net_cap(const Pin *drvr_pin)
+{
+  ensureLinked();
+  double res, cap;
+  getResizer()->bufferedNetRC(drvr_pin, sta::Sta::sta()->cmdScene(), res, cap);
+  return cap;
+}
+
 double
 utilization()
 {

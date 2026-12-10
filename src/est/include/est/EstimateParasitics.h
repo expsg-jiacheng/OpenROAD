@@ -104,6 +104,18 @@ class EstimateParasitics : public sta::dbStaState, public ParasiticsService
                // Return values.
                double& res,
                double& cap) const;
+  // Resistance and capacitance per wire length of a global-route wire on a
+  // routing layer from one point to another: the layer RC plus the
+  // usage-dependent RC times the track usage along the wire, as the
+  // global-route estimate applies them. Without usage-dependent RC, or before
+  // an estimate has read the track usage, the layer RC.
+  void layerRC(odb::dbTechLayer* layer,
+               const sta::Scene* corner,
+               const odb::Point& from,
+               const odb::Point& to,
+               // Return values.
+               double& res,
+               double& cap) const;
   // Resistance and capacitance per wire length added per unit of track usage
   // on a routing layer in global-route estimates (ohms/meter, farads/meter).
   void setLayerUsageRC(odb::dbTechLayer* layer,

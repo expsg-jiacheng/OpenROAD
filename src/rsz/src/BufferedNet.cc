@@ -435,8 +435,12 @@ void BufferedNet::wireRC(const sta::Scene* corner,
     }
   } else {
     odb::dbTech* tech = resizer->db_->getTech();
-    estimate_parasitics->layerRC(
-        tech->findRoutingLayer(layer_), corner, res, cap);
+    estimate_parasitics->layerRC(tech->findRoutingLayer(layer_),
+                                 corner,
+                                 location_,
+                                 ref_->location(),
+                                 res,
+                                 cap);
   }
 }
 

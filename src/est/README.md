@@ -136,8 +136,10 @@ blockages and layer adjustments. A cell with no routes therefore has a usage
 near its layer adjustment, and a full cell a usage of 1 or more.
 
 The grid is read when a whole-design global-route estimate starts; nets
-estimated one at a time afterwards, as during repair, use the same grid.
-Values fitted with one set of layer adjustments hold only for that set. With
+estimated one at a time afterwards, as during repair, use the same grid. The
+resizer's own model of a global-routed net, which `repair_design` and the
+buffering in `repair_timing` use to place buffers, gives each wire the same
+per-length values from the same grid. Values fitted with one set of layer adjustments hold only for that set. With
 both values left at 0, the default, the estimate does not read the grid.
 `-corner` applies the values to one corner; without it they apply to every
 corner. A `set_layer_rc` call with either usage value sets both, a missing one

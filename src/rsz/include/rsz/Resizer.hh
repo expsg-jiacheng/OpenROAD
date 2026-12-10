@@ -497,6 +497,13 @@ class Resizer : public sta::dbStaState, public sta::dbNetworkObserver
                            const sta::Scene* corner);
   // Longest driver to load wire (in meters).
   double maxLoadManhattenDistance(const sta::Net* net);
+  // Wire and via resistance and wire capacitance of the buffered-net model
+  // repair uses for the net of drvr_pin, summed over the model.
+  void bufferedNetRC(const sta::Pin* drvr_pin,
+                     const sta::Scene* corner,
+                     // Return values.
+                     double& res,
+                     double& cap);
 
   ////////////////////////////////////////////////////////////////
   // API for timing driven placement.

@@ -621,19 +621,31 @@ BnetPtr Rebuffer::bufferForTiming(const BnetPtr& tree,
             }
 
             double wire_res, wire_cap;
+            // Set when track usage makes the segment's RC differ from the
+            // layer RC the asymptotics were characterized with.
+            bool segment_rc = false;
             if (layer == BufferedNet::null_layer) {
               estimate_parasitics_->wireSignalRC(corner_, wire_res, wire_cap);
             } else {
+              odb::dbTechLayer* tech_layer
+                  = resizer_->db_->getTech()->findRoutingLayer(layer);
+              double layer_res, layer_cap;
               estimate_parasitics_->layerRC(
-                  resizer_->db_->getTech()->findRoutingLayer(layer),
-                  corner_,
-                  wire_res,
-                  wire_cap);
+                  tech_layer, corner_, layer_res, layer_cap);
+              estimate_parasitics_->layerRC(tech_layer,
+                                            corner_,
+                                            target_location,
+                                            ref_location,
+                                            wire_res,
+                                            wire_cap);
+              segment_rc = wire_res != layer_res || wire_cap != layer_cap;
             }
             for (auto& size : buffer_sizes_) {
               // Pick the best downstream choice
-              BufferSize::Asymptotics& asymptotics
-                  = size.long_wire_asymptotics[layer];
+              const BufferSize::Asymptotics asymptotics
+                  = segment_rc ? longWireAsymptotics(size, wire_res, wire_cap)
+                                     .value_or(BufferSize::Asymptotics{})
+                               : size.long_wire_asymptotics[layer];
               float target_load = asymptotics.input_cap
                                   + asymptotics.buffer_spacing * wire_cap;
               float best_appraisal = -std::numeric_limits<float>::infinity();
@@ -1588,11 +1600,20 @@ void Rebuffer::findLongWireAsymptotics(int layer, Rebuffer::BufferSize& size)
         wire_res,
         wire_cap);
   }
+  if (auto asymptotics = longWireAsymptotics(size, wire_res, wire_cap)) {
+    size.long_wire_asymptotics[layer] = *asymptotics;
+  }
+}
 
+std::optional<Rebuffer::BufferSize::Asymptotics> Rebuffer::longWireAsymptotics(
+    Rebuffer::BufferSize& size,
+    const double wire_res,
+    const double wire_cap)
+{
   // Without parasitics the RC products are zero; skip to avoid NaN in the
   // iterative length estimate (0 * inf = NaN when passed to gateDelays).
   if (wire_res <= 0.0 || wire_cap <= 0.0) {
-    return;
+    return std::nullopt;
   }
 
   float length = 0;
@@ -1645,7 +1666,7 @@ void Rebuffer::findLongWireAsymptotics(int layer, Rebuffer::BufferSize& size)
 
   float delay_per_meter = (buffer_delay + wire_delay) / length;
 
-  size.long_wire_asymptotics[layer] = BufferSize::Asymptotics{
+  return BufferSize::Asymptotics{
       .buffer_spacing = length,
       .delay_per_meter = delay_per_meter,
       .delay_per_farad = (float) (delay_per_meter / wire_cap),
